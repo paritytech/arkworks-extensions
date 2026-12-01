@@ -156,6 +156,44 @@ fn g2_uncompressed_valid_test_vectors() {
     test_vectors!(G2Projective, G2Affine, Compress::No, bytes);
 }
 
+fn assert_decode_matches_upstream<Ext, Ark>(compress: Compress)
+where
+    Ext: AffineRepr,
+    Ark: AffineRepr<BaseField = Ext::BaseField>,
+{
+    for point in [Ext::generator(), Ext::zero()] {
+        let mut encoding = vec![];
+        point.serialize_with_mode(&mut encoding, compress).unwrap();
+        for flags in 0..8u8 {
+            for last_byte_change in [0u8, 1] {
+                let mut bytes = encoding.clone();
+                bytes[0] = (bytes[0] & 0b0001_1111) | (flags << 5);
+                *bytes.last_mut().unwrap() ^= last_byte_change;
+                for validate in [Validate::Yes, Validate::No] {
+                    let ext = Ext::deserialize_with_mode(&bytes[..], compress, validate).ok();
+                    let ark = Ark::deserialize_with_mode(&bytes[..], compress, validate).ok();
+                    assert_eq!(
+                        ext.map(|p| p.xy()),
+                        ark.map(|p| p.xy()),
+                        "bytes: {bytes:02x?}, validate: {}",
+                        validate == Validate::Yes
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The ext codec must accept and reject the same bytes as upstream ark-bls12-381, also for
+/// non-canonical flags and coordinate bytes.
+#[test]
+fn decode_matches_upstream() {
+    for compress in [Compress::Yes, Compress::No] {
+        assert_decode_matches_upstream::<G1Affine, ark_bls12_381::G1Affine>(compress);
+        assert_decode_matches_upstream::<G2Affine, ark_bls12_381::G2Affine>(compress);
+    }
+}
+
 #[test]
 fn test_cofactor_clearing_g1() {
     let sample_unchecked = || {
