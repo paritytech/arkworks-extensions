@@ -4,7 +4,7 @@ use ark_algebra_test_templates::*;
 use ark_ff::{fields::Field, One, Zero};
 use ark_models_ext::{
     pairing::{MillerLoopOutput, Pairing, PairingOutput},
-    short_weierstrass::SWCurveConfig,
+    short_weierstrass::{Affine, SWCurveConfig},
     AffineRepr, CurveGroup, PrimeGroup,
 };
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Compress, Validate};
@@ -256,4 +256,58 @@ fn final_exponentiation_matches_upstream() {
         let ark = ark_bls12_381::Bls12_381::final_exponentiation(MillerLoopOutput(target));
         assert_eq!(ext.map(|output| output.0), ark.map(|output| output.0));
     }
+}
+
+fn random_curve_point<P: SWCurveConfig>(rng: &mut impl Rng) -> Affine<P> {
+    loop {
+        let x = P::BaseField::rand(rng);
+        if let Some(point) = Affine::get_point_from_x_unchecked(x, rng.gen()) {
+            return point;
+        }
+    }
+}
+
+fn assert_curve_functions_match_upstream<Ext, Ark>()
+where
+    Ext: SWCurveConfig,
+    Ark: SWCurveConfig<BaseField = Ext::BaseField>,
+{
+    let mut rng = test_rng();
+    for _ in 0..10 {
+        let curve_point = random_curve_point::<Ark>(&mut rng);
+        let subgroup_point = curve_point.clear_cofactor();
+        let off_curve_point =
+            Affine::<Ark>::new_unchecked(curve_point.x, curve_point.y + Ark::BaseField::one());
+        let scale = Ark::BaseField::from(rng.gen::<u64>());
+        let scaled_subgroup_point = Affine::<Ark>::new_unchecked(
+            subgroup_point.x * scale.square(),
+            subgroup_point.y * scale.square() * scale,
+        );
+
+        let ext_curve_point = Affine::<Ext>::new_unchecked(curve_point.x, curve_point.y);
+        assert_eq!(ext_curve_point.clear_cofactor().xy(), subgroup_point.xy());
+
+        for point in [
+            curve_point,
+            subgroup_point,
+            off_curve_point,
+            scaled_subgroup_point,
+        ] {
+            let ext_point = Affine::<Ext>::new_unchecked(point.x, point.y);
+            assert_eq!(
+                ext_point.is_in_correct_subgroup_assuming_on_curve(),
+                point.is_in_correct_subgroup_assuming_on_curve(),
+            );
+        }
+    }
+}
+
+/// `clear_cofactor` and the subgroup check are copies of upstream, so that their scalar
+/// multiplications go through the hooks. This test fails when an arkworks update changes the
+/// upstream versions. It includes off-curve points, because the uncompressed decoder runs the
+/// subgroup check without an on-curve check.
+#[test]
+fn curve_functions_match_upstream() {
+    assert_curve_functions_match_upstream::<crate::g1::Config<()>, ark_bls12_381::g1::Config>();
+    assert_curve_functions_match_upstream::<crate::g2::Config<()>, ark_bls12_381::g2::Config>();
 }
