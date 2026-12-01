@@ -2,7 +2,10 @@ use ark_bls12_381::{fq2::Fq2, g2::Config as ArkConfig, Fq};
 use ark_ec::AdditiveGroup;
 use ark_ff::{Field, MontFp};
 use ark_models_ext::{
-    bls12, bls12::Bls12Config, short_weierstrass::SWCurveConfig, transmute::CompatibleConfig,
+    bls12,
+    bls12::Bls12Config,
+    short_weierstrass::SWCurveConfig,
+    transmute::{CompatibleConfig, TransmuteInto, TransmuteRef},
     AffineRepr, CurveConfig, CurveGroup, PrimeGroup,
 };
 use ark_serialize::{Compress, SerializationError, Validate};
@@ -12,12 +15,7 @@ use ark_std::{
     ops::Neg,
 };
 
-use crate::{
-    util::{
-        read_g2_compressed, read_g2_uncompressed, serialize_fq, EncodingFlags, G2_SERIALIZED_SIZE,
-    },
-    CurveHooks,
-};
+use crate::CurveHooks;
 
 pub use ark_bls12_381::g2::{
     G2_GENERATOR_X, G2_GENERATOR_X_C0, G2_GENERATOR_X_C1, G2_GENERATOR_Y, G2_GENERATOR_Y_C0,
@@ -144,19 +142,15 @@ impl<H: CurveHooks> SWCurveConfig for Config<H> {
         (psi2_p2 - p_projective).into_affine()
     }
 
-    // Verbatim copy of upstream implementation.
-    //
-    // Can't call it directly because of different `Affine` configuration.
     fn deserialize_with_mode<R: Read>(
-        mut reader: R,
+        reader: R,
         compress: Compress,
         validate: Validate,
     ) -> Result<G2Affine<H>, SerializationError> {
-        let p = if compress == Compress::Yes {
-            read_g2_compressed(&mut reader)?
-        } else {
-            read_g2_uncompressed(&mut reader)?
-        };
+        // Validate here and not upstream, so that the subgroup check goes through the hooks.
+        let p: G2Affine<H> =
+            <ArkConfig as SWCurveConfig>::deserialize_with_mode(reader, compress, Validate::No)?
+                .transmute_into();
 
         if validate == Validate::Yes && !p.is_in_correct_subgroup_assuming_on_curve() {
             return Err(SerializationError::InvalidData);
@@ -164,50 +158,12 @@ impl<H: CurveHooks> SWCurveConfig for Config<H> {
         Ok(p)
     }
 
-    // Verbatim copy of upstream implementation.
-    //
-    // Can't call it directly because of different `Affine` configuration.
     fn serialize_with_mode<W: Write>(
         item: &G2Affine<H>,
-        mut writer: W,
+        writer: W,
         compress: Compress,
     ) -> Result<(), SerializationError> {
-        let encoding = EncodingFlags {
-            is_compressed: compress == Compress::Yes,
-            is_infinity: item.is_zero(),
-            is_lexographically_largest: item.y > -item.y,
-        };
-        let mut p = *item;
-        if encoding.is_infinity {
-            p = G2Affine::<H>::zero();
-        }
-
-        let mut x_bytes = [0u8; G2_SERIALIZED_SIZE];
-        let c1_bytes = serialize_fq(p.x.c1);
-        let c0_bytes = serialize_fq(p.x.c0);
-        x_bytes[0..48].copy_from_slice(&c1_bytes[..]);
-        x_bytes[48..96].copy_from_slice(&c0_bytes[..]);
-        if encoding.is_compressed {
-            let mut bytes: [u8; G2_SERIALIZED_SIZE] = x_bytes;
-
-            encoding.encode_flags(&mut bytes);
-            writer.write_all(&bytes)?;
-        } else {
-            let mut bytes = [0u8; 2 * G2_SERIALIZED_SIZE];
-
-            let mut y_bytes = [0u8; G2_SERIALIZED_SIZE];
-            let c1_bytes = serialize_fq(p.y.c1);
-            let c0_bytes = serialize_fq(p.y.c0);
-            y_bytes[0..48].copy_from_slice(&c1_bytes[..]);
-            y_bytes[48..96].copy_from_slice(&c0_bytes[..]);
-            bytes[0..G2_SERIALIZED_SIZE].copy_from_slice(&x_bytes);
-            bytes[G2_SERIALIZED_SIZE..].copy_from_slice(&y_bytes);
-
-            encoding.encode_flags(&mut bytes);
-            writer.write_all(&bytes)?;
-        };
-
-        Ok(())
+        <ArkConfig as SWCurveConfig>::serialize_with_mode(item.transmute_ref(), writer, compress)
     }
 
     // Verbatim copy of upstream implementation.
