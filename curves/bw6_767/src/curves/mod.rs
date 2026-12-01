@@ -44,9 +44,7 @@ pub trait CurveHooks: 'static + Sized {
 
     /// Pairing final exponentiation.
     ///
-    /// The default delegates to upstream arkworks, which returns `None` when the
-    /// input is not invertible (zero). This cannot occur with a well-formed miller
-    /// loop output.
+    /// The default delegates to upstream arkworks, which panics when the input is zero.
     fn final_exponentiation(
         target: <BW6_767<Self> as Pairing>::TargetField,
     ) -> <BW6_767<Self> as Pairing>::TargetField {

@@ -7,7 +7,7 @@ use ark_models_ext::{
     transmute::{TransmuteInto, TransmuteRef},
     CurveConfig, VariableBaseMSM,
 };
-use ark_std::marker::PhantomData;
+use ark_std::{marker::PhantomData, Zero};
 
 pub mod g1;
 pub mod g2;
@@ -44,9 +44,8 @@ pub trait CurveHooks: 'static + Sized {
 
     /// Pairing final exponentiation.
     ///
-    /// The default delegates to upstream arkworks, which returns `None` when the
-    /// input is not invertible (zero). This cannot occur with a well-formed miller
-    /// loop output.
+    /// The input is never zero: for zero, the pairing returns `None`, as upstream does, and does
+    /// not call this hook.
     fn final_exponentiation(
         target: <Bls12_381<Self> as Pairing>::TargetField,
     ) -> <Bls12_381<Self> as Pairing>::TargetField {
@@ -123,10 +122,15 @@ impl<H: CurveHooks> Bls12Config for Config<H> {
     }
 
     /// Final exponentiation jumping into the user-defined `final_exponentiation` hook.
+    ///
+    /// Returns `None` for zero, as upstream does.
     #[inline(always)]
     fn final_exponentiation(
         target: MillerLoopOutput<Bls12<Self>>,
     ) -> Option<PairingOutput<Bls12<Self>>> {
+        if target.0.is_zero() {
+            return None;
+        }
         let res = H::final_exponentiation(target.0);
         Some(PairingOutput(res))
     }
