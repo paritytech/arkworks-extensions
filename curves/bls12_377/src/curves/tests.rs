@@ -1,13 +1,13 @@
 use crate::CurveHooks;
 use ark_algebra_test_templates::*;
 use ark_models_ext::{
-    pairing::PairingOutput,
+    pairing::{MillerLoopOutput, Pairing, PairingOutput},
     short_weierstrass::{Affine, SWCurveConfig},
     AffineRepr,
 };
 use ark_std::{
     rand::{Rng, RngCore},
-    test_rng, UniformRand,
+    test_rng, UniformRand, Zero,
 };
 
 impl CurveHooks for () {}
@@ -48,4 +48,16 @@ where
 fn clear_cofactor_matches_upstream() {
     assert_clear_cofactor_matches_upstream::<crate::g1::Config<()>, ark_bls12_377::g1::Config>();
     assert_clear_cofactor_matches_upstream::<crate::g2::Config<()>, ark_bls12_377::g2::Config>();
+}
+
+/// Upstream returns `None` for a zero input, so the ext version must also return `None` and not
+/// panic.
+#[test]
+fn final_exponentiation_matches_upstream() {
+    let random = <Bls12_377 as Pairing>::TargetField::rand(&mut test_rng());
+    for target in [random, Zero::zero()] {
+        let ext = Bls12_377::final_exponentiation(MillerLoopOutput(target));
+        let ark = ark_bls12_377::Bls12_377::final_exponentiation(MillerLoopOutput(target));
+        assert_eq!(ext.map(|output| output.0), ark.map(|output| output.0));
+    }
 }

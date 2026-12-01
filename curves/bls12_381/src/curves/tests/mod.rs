@@ -3,7 +3,9 @@ use crate::{fq::Fq, fq12::Fq12, fq2::Fq2, fr::Fr, CurveHooks};
 use ark_algebra_test_templates::*;
 use ark_ff::{fields::Field, One, Zero};
 use ark_models_ext::{
-    pairing::PairingOutput, short_weierstrass::SWCurveConfig, AffineRepr, CurveGroup, PrimeGroup,
+    pairing::{MillerLoopOutput, Pairing, PairingOutput},
+    short_weierstrass::SWCurveConfig,
+    AffineRepr, CurveGroup, PrimeGroup,
 };
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize, Compress, Validate};
 use ark_std::{rand::Rng, test_rng, vec, UniformRand};
@@ -241,5 +243,17 @@ fn test_cofactor_clearing_g2() {
         let optimised = p.clear_cofactor().into_group();
         let naive = crate::g2::Config::<()>::mul_affine(&p, h_eff);
         assert_eq!(optimised, naive);
+    }
+}
+
+/// Upstream returns `None` for a zero input, so the ext version must also return `None` and not
+/// panic.
+#[test]
+fn final_exponentiation_matches_upstream() {
+    let random = Fq12::rand(&mut test_rng());
+    for target in [random, Fq12::zero()] {
+        let ext = Bls12_381::final_exponentiation(MillerLoopOutput(target));
+        let ark = ark_bls12_381::Bls12_381::final_exponentiation(MillerLoopOutput(target));
+        assert_eq!(ext.map(|output| output.0), ark.map(|output| output.0));
     }
 }
