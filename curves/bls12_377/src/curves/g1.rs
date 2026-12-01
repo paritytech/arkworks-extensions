@@ -1,6 +1,8 @@
 use crate::CurveHooks;
 
-use ark_bls12_377::g1::Config as ArkConfig;
+use ark_bls12_377::{g1::Config as ArkConfig, Config as ArkBls12Config, Fr};
+use ark_ec::bls12::Bls12Config;
+use ark_ff::PrimeField;
 use ark_models_ext::{
     bls12,
     short_weierstrass::{Affine as SWAffine, Projective as SWProjective, SWCurveConfig},
@@ -10,7 +12,7 @@ use ark_models_ext::{
     },
     CurveConfig,
 };
-use ark_std::marker::PhantomData;
+use ark_std::{marker::PhantomData, One};
 
 pub use ark_bls12_377::g1::{G1_GENERATOR_X, G1_GENERATOR_Y, TE_GENERATOR_X, TE_GENERATOR_Y};
 
@@ -71,6 +73,24 @@ impl<H: CurveHooks> SWCurveConfig for Config<H> {
     fn mul_by_a(elem: Self::BaseField) -> Self::BaseField {
         <ArkConfig as SWCurveConfig>::mul_by_a(elem)
     }
+
+    // Copy of upstream implementation, so that the scalar multiplication goes through the hooks.
+    #[inline]
+    fn clear_cofactor(p: &G1SWAffine<H>) -> G1SWAffine<H> {
+        // Using the effective cofactor.
+        //
+        // It is enough to multiply by (x - 1), instead of (x - 1)^2 / 3
+        let h_eff = x_minus_one().into_bigint();
+        <Self as SWCurveConfig>::mul_affine(p, h_eff.as_ref()).into()
+    }
+}
+
+fn x_minus_one() -> Fr {
+    const X: Fr = Fr::from_sign_and_limbs(
+        !<ArkBls12Config as Bls12Config>::X_IS_NEGATIVE,
+        <ArkBls12Config as Bls12Config>::X,
+    );
+    X - Fr::one()
 }
 
 impl<H: CurveHooks> TECurveConfig for Config<H> {

@@ -1,17 +1,12 @@
-use crate::{
-    util::{
-        read_g1_compressed, read_g1_uncompressed, serialize_fq, EncodingFlags, G1_SERIALIZED_SIZE,
-    },
-    CurveHooks,
-};
+use crate::CurveHooks;
 
 use ark_bls12_381::g1::Config as ArkConfig;
 use ark_ff::PrimeField;
 use ark_models_ext::{
     bls12,
     bls12::Bls12Config,
-    short_weierstrass::{Affine, SWCurveConfig},
-    transmute::CompatibleConfig,
+    short_weierstrass::SWCurveConfig,
+    transmute::{CompatibleConfig, TransmuteInto, TransmuteRef},
     AffineRepr, CurveConfig, PrimeGroup,
 };
 use ark_serialize::{Compress, SerializationError, Validate};
@@ -104,55 +99,23 @@ impl<H: CurveHooks> SWCurveConfig for Config<H> {
         <ArkConfig as SWCurveConfig>::serialized_size(compress)
     }
 
-    // Verbatim copy of upstream implementation.
-    //
-    // Can't call it directly because of different `Affine` configuration.
     fn serialize_with_mode<W: Write>(
         item: &G1Affine<H>,
-        mut writer: W,
+        writer: W,
         compress: Compress,
     ) -> Result<(), SerializationError> {
-        let encoding = EncodingFlags {
-            is_compressed: compress == Compress::Yes,
-            is_infinity: item.is_zero(),
-            is_lexographically_largest: item.y > -item.y,
-        };
-        let mut p = *item;
-        if encoding.is_infinity {
-            p = Affine::<Self>::zero();
-        }
-        // need to access the field struct `x` directly, otherwise we get None from xy()
-        // method
-        let x_bytes = serialize_fq(p.x);
-        if encoding.is_compressed {
-            let mut bytes: [u8; G1_SERIALIZED_SIZE] = x_bytes;
-
-            encoding.encode_flags(&mut bytes);
-            writer.write_all(&bytes)?;
-        } else {
-            let mut bytes = [0u8; 2 * G1_SERIALIZED_SIZE];
-            bytes[0..G1_SERIALIZED_SIZE].copy_from_slice(&x_bytes[..]);
-            bytes[G1_SERIALIZED_SIZE..].copy_from_slice(&serialize_fq(p.y)[..]);
-
-            encoding.encode_flags(&mut bytes);
-            writer.write_all(&bytes)?;
-        };
-        Ok(())
+        <ArkConfig as SWCurveConfig>::serialize_with_mode(item.transmute_ref(), writer, compress)
     }
 
-    // Verbatim copy of upstream implementation.
-    //
-    // Can't call it directly because of different `Affine` configuration.
     fn deserialize_with_mode<R: Read>(
-        mut reader: R,
+        reader: R,
         compress: Compress,
         validate: Validate,
     ) -> Result<G1Affine<H>, SerializationError> {
-        let p = if compress == Compress::Yes {
-            read_g1_compressed(&mut reader)?
-        } else {
-            read_g1_uncompressed(&mut reader)?
-        };
+        // Validate here and not upstream, so that the subgroup check goes through the hooks.
+        let p: G1Affine<H> =
+            <ArkConfig as SWCurveConfig>::deserialize_with_mode(reader, compress, Validate::No)?
+                .transmute_into();
 
         if validate == Validate::Yes && !p.is_in_correct_subgroup_assuming_on_curve() {
             return Err(SerializationError::InvalidData);
