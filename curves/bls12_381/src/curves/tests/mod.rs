@@ -187,13 +187,38 @@ where
 }
 
 /// The ext codec must accept and reject the same bytes as upstream ark-bls12-381, also for
-/// non-canonical flags and coordinate bytes.
+/// non-canonical flags and coordinate bytes. The exception is in
+/// `uncompressed_decode_rejects_off_curve_subgroup_point`.
 #[test]
 fn decode_matches_upstream() {
     for compress in [Compress::Yes, Compress::No] {
         assert_decode_matches_upstream::<G1Affine, ark_bls12_381::G1Affine>(compress);
         assert_decode_matches_upstream::<G2Affine, ark_bls12_381::G2Affine>(compress);
     }
+}
+
+fn assert_decode_rejects_off_curve_subgroup_point<P: SWCurveConfig>() {
+    let generator = Affine::<P>::generator();
+    let scale = P::BaseField::from(2u64);
+    let point = Affine::<P>::new_unchecked(
+        generator.x * scale.square(),
+        generator.y * scale.square() * scale,
+    );
+    assert!(!point.is_on_curve());
+    assert!(point.is_in_correct_subgroup_assuming_on_curve());
+
+    let mut bytes = vec![];
+    point.serialize_uncompressed(&mut bytes).unwrap();
+    assert!(Affine::<P>::deserialize_uncompressed(&bytes[..]).is_err());
+}
+
+/// The point (u^2 x, u^3 y) of a subgroup point is on the curve y^2 = x^3 + u^6 b. The group law
+/// does not use b, so the point passes the subgroup check. Only an on-curve check rejects it.
+/// Upstream ark-bls12-381 accepts it.
+#[test]
+fn uncompressed_decode_rejects_off_curve_subgroup_point() {
+    assert_decode_rejects_off_curve_subgroup_point::<crate::g1::Config<()>>();
+    assert_decode_rejects_off_curve_subgroup_point::<crate::g2::Config<()>>();
 }
 
 #[test]
@@ -304,8 +329,7 @@ where
 
 /// `clear_cofactor` and the subgroup check are copies of upstream, so that their scalar
 /// multiplications go through the hooks. This test fails when an arkworks update changes the
-/// upstream versions. It includes off-curve points, because the uncompressed decoder runs the
-/// subgroup check without an on-curve check.
+/// upstream versions.
 #[test]
 fn curve_functions_match_upstream() {
     assert_curve_functions_match_upstream::<crate::g1::Config<()>, ark_bls12_381::g1::Config>();

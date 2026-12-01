@@ -8,7 +8,7 @@ use ark_models_ext::{
     transmute::{CompatibleConfig, TransmuteInto, TransmuteRef},
     AffineRepr, CurveConfig, CurveGroup, PrimeGroup,
 };
-use ark_serialize::{Compress, SerializationError, Validate};
+use ark_serialize::{Compress, SerializationError, Valid, Validate};
 use ark_std::{
     io::{Read, Write},
     marker::PhantomData,
@@ -152,8 +152,8 @@ impl<H: CurveHooks> SWCurveConfig for Config<H> {
             <ArkConfig as SWCurveConfig>::deserialize_with_mode(reader, compress, Validate::No)?
                 .transmute_into();
 
-        if validate == Validate::Yes && !p.is_in_correct_subgroup_assuming_on_curve() {
-            return Err(SerializationError::InvalidData);
+        if validate == Validate::Yes {
+            p.check()?;
         }
         Ok(p)
     }
